@@ -299,6 +299,98 @@ describe('StockExplorerPage', () => {
     );
   });
 
+  it('applies a starter screen as filters and ordering', async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<StockExplorerPage />);
+    await screen.findAllByText('Apple Inc.');
+    vi.mocked(DataService.getStockScreener).mockClear();
+
+    const tightRanges = screen.getByRole('button', { name: /Tight ranges/i });
+    await user.click(tightRanges);
+
+    await waitFor(() => {
+      expect(vi.mocked(DataService.getStockScreener).mock.calls.at(-1)?.[0]).toMatchObject({
+        min_close: 10,
+        min_volume: 500000,
+        has_gold: true,
+        above_sma_50: true,
+        min_trend_50_200: 0.02,
+        min_drawdown_1y: -0.1,
+        max_compression_score: 0.35,
+        sort: 'compression_score',
+        direction: 'asc'
+      });
+    });
+    expect(tightRanges).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('active-screen-summary')).toHaveTextContent(
+      'Tight ranges: Tradable stocks, uptrend, within 10% of 1-year high, range compressed | Sorted by Compression, tightest first'
+    );
+  });
+
+  it('layers manual filters on a starter screen and marks it edited', async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<StockExplorerPage />);
+    await screen.findAllByText('Apple Inc.');
+
+    await user.click(screen.getByRole('button', { name: /Near highs/i }));
+    await user.type(screen.getByLabelText('Sector filter'), 'Technology');
+
+    await waitFor(() => {
+      expect(vi.mocked(DataService.getStockScreener).mock.calls.at(-1)?.[0]).toMatchObject({
+        min_close: 10,
+        min_drawdown_1y: -0.05,
+        sectors: 'Technology',
+        sort: 'drawdown_1y',
+        direction: 'desc'
+      });
+    });
+    expect(screen.getByTestId('active-screen-summary')).toHaveTextContent('Near highs (edited)');
+  });
+
+  it('drops a starter screen when it is clicked again or filters are reset', async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<StockExplorerPage />);
+    await screen.findAllByText('Apple Inc.');
+
+    const missingData = screen.getByRole('button', { name: /Missing data/i });
+    await user.click(missingData);
+    await waitFor(() => {
+      expect(vi.mocked(DataService.getStockScreener).mock.calls.at(-1)?.[0]).toMatchObject({
+        has_silver: true,
+        has_gold: false,
+        min_volume: 100000
+      });
+    });
+    expect(vi.mocked(DataService.getStockScreener).mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      'min_close'
+    );
+
+    await user.click(missingData);
+    await waitFor(() => {
+      expect(vi.mocked(DataService.getStockScreener).mock.calls.at(-1)?.[0]).not.toHaveProperty(
+        'has_gold'
+      );
+    });
+    expect(missingData).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTestId('active-screen-summary')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Volume surge/i }));
+    await waitFor(() => {
+      expect(vi.mocked(DataService.getStockScreener).mock.calls.at(-1)?.[0]).toMatchObject({
+        min_volume_z_20d: 2
+      });
+    });
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await waitFor(() => {
+      const params = vi.mocked(DataService.getStockScreener).mock.calls.at(-1)?.[0];
+      expect(params).not.toHaveProperty('min_volume_z_20d');
+      expect(params).toMatchObject({ sort: 'ranking_score', direction: 'desc' });
+    });
+  });
+
   it('fetches the next page when the user requests more rows', async () => {
     const user = userEvent.setup();
 

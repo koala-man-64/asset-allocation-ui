@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   ArrowUpDown,
+  Bookmark,
   CheckCircle2,
   Database,
   FilterX,
@@ -41,6 +42,7 @@ import {
   TableRow
 } from '@/app/components/ui/table';
 import { cn } from '@/app/components/ui/utils';
+import { STARTER_SCREENS, type StarterScreen } from '@/features/stocks/lib/starterScreens';
 import { buildStockDetailPath } from '@/features/stocks/stockRoutes';
 import type {
   ExtendedStockScreenerSortKey,
@@ -335,6 +337,7 @@ export function StockExplorerPage() {
   const [sort, setSort] = useState<ExtendedStockScreenerSortKey>(DEFAULT_SORT);
   const [direction, setDirection] = useState<StockScreenerSortDirection>(DEFAULT_DIRECTION);
   const [selectedRankingSchemaName, setSelectedRankingSchemaName] = useState('');
+  const [activeScreenId, setActiveScreenId] = useState('');
   const [sectorFilter, setSectorFilter] = useState('');
   const [countryFilter, setCountryFilter] = useState('');
   const [coverageMode, setCoverageMode] = useState<CoverageMode>('all');
@@ -488,7 +491,12 @@ export function StockExplorerPage() {
     sort
   ]);
 
-  const filterParams = useMemo(() => {
+  const activeScreen = useMemo(
+    () => STARTER_SCREENS.find((screen) => screen.id === activeScreenId) ?? null,
+    [activeScreenId]
+  );
+
+  const manualFilterParams = useMemo(() => {
     const manualNumericFilters: Partial<StockScreenerRequestParams> = {};
     const parsedMinReturn5d = parseOptionalNumber(minReturn5d);
     const parsedMaxCompression = parseOptionalNumber(maxCompression);
@@ -518,6 +526,18 @@ export function StockExplorerPage() {
     optionableOnly,
     sectorFilter
   ]);
+
+  // Manual filters layer on top of the active screen so a screen can be tuned without losing it.
+  const filterParams = useMemo(
+    () => compactParams({ ...activeScreen?.filters, ...manualFilterParams }),
+    [activeScreen, manualFilterParams]
+  );
+  const isScreenEdited = Boolean(
+    activeScreen &&
+    (sort !== activeScreen.sort ||
+      direction !== activeScreen.direction ||
+      Object.keys(manualFilterParams).length > 0)
+  );
 
   const rankingRequestParams = useMemo(
     () =>
@@ -666,10 +686,7 @@ export function StockExplorerPage() {
     setDirection('desc');
   };
 
-  const resetFilters = () => {
-    setRawQuery('');
-    setQuery('');
-    setAsOf('');
+  const clearManualFilters = () => {
     setSectorFilter('');
     setCountryFilter('');
     setCoverageMode('all');
@@ -677,6 +694,25 @@ export function StockExplorerPage() {
     setMinReturn5d('');
     setMaxCompression('');
     setMinVolumeRank('');
+  };
+
+  const toggleStarterScreen = (screen: StarterScreen) => {
+    if (activeScreenId === screen.id) {
+      setActiveScreenId('');
+      return;
+    }
+    clearManualFilters();
+    setActiveScreenId(screen.id);
+    setSort(screen.sort);
+    setDirection(screen.direction);
+  };
+
+  const resetFilters = () => {
+    setRawQuery('');
+    setQuery('');
+    setAsOf('');
+    setActiveScreenId('');
+    clearManualFilters();
     if (rankingSchemas.length > 0) {
       setSelectedRankingSchemaName(rankingSchemas[0]?.name ?? '');
       setSort('ranking_score');
@@ -824,6 +860,48 @@ export function StockExplorerPage() {
               </Badge>
             ) : null}
           </div>
+        </div>
+
+        <div className="border-b border-border/40 px-4 py-3">
+          <div
+            role="group"
+            aria-label="Starter screens"
+            className="flex items-center gap-2 overflow-x-auto pb-1"
+          >
+            <span className="shrink-0 font-mono text-[10px] font-black uppercase tracking-[0.18em] text-muted-foreground">
+              Screens
+            </span>
+            {STARTER_SCREENS.map((screen) => {
+              const isActive = activeScreenId === screen.id;
+              return (
+                <Button
+                  key={screen.id}
+                  type="button"
+                  variant={isActive ? 'default' : 'outline'}
+                  size="sm"
+                  className="h-9 shrink-0 gap-2"
+                  aria-pressed={isActive}
+                  title={`${screen.summary}. ${screen.sortSummary}`}
+                  onClick={() => toggleStarterScreen(screen)}
+                >
+                  <Bookmark className="h-4 w-4" />
+                  <span>{screen.name}</span>
+                  <span className="font-mono text-[10px] uppercase opacity-75">{screen.group}</span>
+                </Button>
+              );
+            })}
+          </div>
+          {activeScreen ? (
+            <p className="mt-2 text-xs text-muted-foreground" data-testid="active-screen-summary">
+              <span className="font-semibold text-foreground">
+                {activeScreen.name}
+                {isScreenEdited ? ' (edited)' : ''}
+              </span>
+              {': '}
+              {activeScreen.summary}
+              {isScreenEdited ? null : ` | ${activeScreen.sortSummary}`}
+            </p>
+          ) : null}
         </div>
 
         <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-[1fr_1fr_13rem_11rem_10rem_10rem_10rem]">
